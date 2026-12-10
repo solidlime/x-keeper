@@ -43,6 +43,58 @@ class TestGetFailures:
         log_store.append_success(["https://x.com/u/status/1"], 1)
         assert log_store.get_failures() == []
 
+    def test_dedupes_same_url_failures(self, log_store):
+        url = "https://x.com/u/status/1"
+        log_store.append_failure([url], "err1")
+        log_store.append_failure([url], "err2")
+        failures = log_store.get_failures()
+        assert len(failures) == 1
+        assert failures[0]["urls"] == [url]
+
+    def test_skips_url_succeeded_after_failure(self, log_store):
+        url = "https://x.com/u/status/1"
+        log_store.append_failure([url], "err")
+        log_store.append_success([url], 2)
+        assert log_store.get_failures() == []
+
+    def test_skips_url_back_in_queue(self, log_store):
+        url = "https://x.com/u/status/1"
+        log_store.append_failure([url], "err")
+        log_store.queue_url_download(url)
+        assert log_store.get_failures() == []
+
+    def test_dedupes_duplicate_url_in_single_row(self, log_store):
+        url = "https://x.com/u/status/1"
+        log_store.append_failure([url, url], "err")
+        [entry] = log_store.get_failures()
+        assert entry["urls"] == [url]
+
+    def test_ignores_json_object_urls(self, log_store):
+        log_store._conn.execute(
+            "INSERT INTO download_log (ts, status, urls, file_count, error)"
+            " VALUES ('2025-01-01 00:00:00', 'failure', ?, 0, 'err')",
+            ('{"a": 1}',),
+        )
+        log_store._conn.commit()
+        assert log_store.get_failures() == []
+
+    def test_ignores_json_number_array_urls(self, log_store):
+        log_store._conn.execute(
+            "INSERT INTO download_log (ts, status, urls, file_count, error)"
+            " VALUES ('2025-01-01 00:00:00', 'failure', ?, 0, 'err')",
+            ("[1, 2]",),
+        )
+        log_store._conn.commit()
+        assert log_store.get_failures() == []
+
+    def test_keeps_only_unresolved_urls_of_row(self, log_store):
+        ok = "https://x.com/u/status/1"
+        ng = "https://x.com/u/status/2"
+        log_store.append_failure([ok, ng], "err")
+        log_store.append_success([ok], 1)
+        [entry] = log_store.get_failures()
+        assert entry["urls"] == [ng]
+
 
 class TestMarkDownloaded:
     def test_mark_new_ids(self, log_store):
@@ -244,6 +296,13 @@ class TestApiQueuePersistence:
         assert log_store.clear_api_queue() == 1
         [done] = log_store.peek_api_queue(statuses=("done",))
         assert done["url"] == self.URL
+
+    def test_done_history_not_pruned(self, log_store):
+        urls = [f"https://x.com/u/status/{i}" for i in range(105)]
+        for url in urls:
+            log_store.queue_url_download(url)
+            log_store.complete_api_url(url)
+        assert len(log_store.peek_api_queue(statuses=("done",))) == 105
 
     def test_filter_by_status_and_query(self, log_store):
         log_store.queue_url_download("https://x.com/u/status/1")

@@ -20,8 +20,15 @@ _MEDIA_EXTS = frozenset({
     ".mp3", ".ogg", ".wav",
 })
 
-# 終了済み (done/failed) ジョブの保持件数
-_MAX_QUEUE_HISTORY = 100
+def _parse_urls(raw: str) -> list[str]:
+    """urls 列 (JSON 文字列配列) を復元する。形が違えば空扱い。"""
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(parsed, list):
+        return []
+    return [u for u in parsed if isinstance(u, str)]
 
 
 def _utc_now() -> str:
@@ -244,7 +251,7 @@ class LogStore:
             entry: dict = {
                 "ts": row["ts"],
                 "status": row["status"],
-                "urls": json.loads(row["urls"]),
+                "urls": _parse_urls(row["urls"]),
                 "file_count": row["file_count"],
             }
             if row["error"] is not None:
@@ -253,28 +260,36 @@ class LogStore:
         return result
 
     def get_failures(self) -> list[dict]:
-        """URL ごとに最新エントリが failure のものだけ返す。"""
+        """URL ごとに最新エントリが failure のものだけ返す。
+
+        処理待ち/実行中の URL は除外する (再投入済みの失敗を並べ直さないため)。
+        """
         with self._lock:
             rows = self._conn.execute(
                 "SELECT ts, status, urls, file_count, error FROM download_log ORDER BY id DESC"
             ).fetchall()
+            active = {
+                r[0]
+                for r in self._conn.execute(
+                    "SELECT url FROM api_queue "
+                    "WHERE status IN ('pending', 'running', 'processing')"
+                ).fetchall()
+            }
         seen: set[str] = set()
         result = []
         for row in rows:
-            urls_list: list[str] = json.loads(row["urls"])
-            # タイムスタンプ + 最初の URL でユニーク化する
-            key = f"{row['ts']}|{urls_list[0] if urls_list else ''}"
-            if key in seen:
+            urls_list = list(dict.fromkeys(_parse_urls(row["urls"])))
+            kept = [u for u in urls_list if u not in seen and u not in active]
+            seen.update(urls_list)
+            if row["status"] != "failure" or not kept:
                 continue
-            seen.add(key)
-            if row["status"] == "failure":
-                result.append({
-                    "ts": row["ts"],
-                    "status": row["status"],
-                    "urls": urls_list,
-                    "file_count": row["file_count"],
-                    "error": row["error"],
-                })
+            result.append({
+                "ts": row["ts"],
+                "status": row["status"],
+                "urls": kept,
+                "file_count": row["file_count"],
+                "error": row["error"],
+            })
         return result
 
     # ── ダウンロード済み tweet ID 管理 ─────────────────────────────────────
@@ -573,7 +588,6 @@ class LogStore:
                    WHERE url = ?""",
                 (now, now, url),
             )
-            self._prune_queue_history()
             self._conn.commit()
         return cur.rowcount > 0
 
@@ -588,7 +602,6 @@ class LogStore:
                    WHERE url = ?""",
                 (error, now, now, url),
             )
-            self._prune_queue_history()
             self._conn.commit()
         return cur.rowcount > 0
 
@@ -615,7 +628,6 @@ class LogStore:
                        WHERE url = ?""",
                     (current_count, error, now, now, url),
                 )
-                self._prune_queue_history()
                 self._conn.commit()
                 return False
             delays = [60, 300, 900]
@@ -640,19 +652,6 @@ class LogStore:
             )
             self._conn.commit()
         return cur.rowcount
-
-    def _prune_queue_history(self) -> None:
-        """終了済みジョブを最新 _MAX_QUEUE_HISTORY 件だけ残す (要ロック)。"""
-        self._conn.execute(
-            """DELETE FROM api_queue
-               WHERE status IN ('done', 'failed')
-               AND url NOT IN (
-                   SELECT url FROM api_queue
-                   WHERE status IN ('done', 'failed')
-                   ORDER BY finished_at DESC, rowid DESC LIMIT ?
-               )""",
-            (_MAX_QUEUE_HISTORY,),
-        )
 
     # ── ストレージ統計 ─────────────────────────────────────────────────────────
 

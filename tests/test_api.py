@@ -70,6 +70,26 @@ class TestQueueApi:
         client.post("/api/queue", json={"urls": [QUEUE_URL, PIXIV_URL]})
         assert client.post("/api/queue/clear").get_json() == {"deleted": 2}
 
+    def test_failures_retry(self, client, web_app):
+        from src.web.globals import get_log_store
+
+        store = get_log_store()
+        store.append_failure([QUEUE_URL, "https://example.com/x"], "err")
+        res = client.post("/api/failures/retry")
+        assert res.status_code == 200
+        assert res.get_json() == {"queued": 1, "skipped": 1}
+        assert [i["url"] for i in store.peek_api_queue()] == [QUEUE_URL]
+
+    def test_failures_retry_supported_only(self, client, web_app):
+        from src.web.globals import get_log_store
+
+        store = get_log_store()
+        store.append_failure([PIXIV_URL], "err")
+        assert client.post("/api/failures/retry").get_json() == {
+            "queued": 1, "skipped": 0,
+        }
+        assert [i["url"] for i in store.peek_api_queue()] == [PIXIV_URL]
+
 
 class TestLogsApi:
     def test_recent_default_limit_5(self, client, web_app):

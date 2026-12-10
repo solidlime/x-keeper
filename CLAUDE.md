@@ -93,7 +93,7 @@ URL の投入元は Chrome 拡張・Android アプリ（`POST /api/queue`）と 
 - `pop_api_queue()` が `pending` → `running` に遷移させて 1 件返す (アトミック)
 - 失敗時は `requeue_api_url()` で 60/300/900 秒後に再試行 (`max_attempts=3`)。超過で `failed`
 - 起動時の `reset_processing_urls()` で `running`/`processing` を `pending` に戻す (クラッシュ復旧)
-- 完了/失敗レコードは `_prune_queue_history()` で古いものから削除される
+- 完了/失敗レコードは自動削除しない (履歴は無期限に残る)
 
 **対応サービス**:
 - **X (Twitter) status**: URL パターン `twitter.com|x.com/*/status/*`。スレッド遡り対応
@@ -142,6 +142,7 @@ URL の投入元は Chrome 拡張・Android アプリ（`POST /api/queue`）と 
 | `GET /api/queue/status` | キュー一覧 (素の配列、既定は待機/実行中のみ、`include_finished=1` で全件) |
 | `DELETE /api/queue/item` | 指定 URL の 1 件を削除。`{"url": "..."}` |
 | `POST /api/queue/clear` | 待機/実行中のキューを全件削除 `{"deleted": N}` |
+| `POST /api/failures/retry` | 失敗リストの全 URL を再投入 `{"queued", "skipped"}` (retry ソース) |
 | `GET /api/logs/recent` | 最近の処理ログ (既定 5 件) |
 | `GET /api/history/count` | ダウンロード済み tweet ID の総件数 `{"count": N}` |
 | `GET /api/history/ids` | ダウンロード済み tweet ID の全リスト (素の配列) |

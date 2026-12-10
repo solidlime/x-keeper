@@ -1758,6 +1758,9 @@ _QUEUE_HTML = (
   <div class="d-flex align-items-center gap-3 mb-2">
     <h5 class="mb-0">失敗リスト</h5>
     <span class="text-muted small">{{ failure_entries|length }} 件</span>
+    {% if failure_entries %}
+    <button id="btn-retry-all" class="btn btn-sm btn-outline-primary ms-auto">全て再試行</button>
+    {% endif %}
   </div>
   {% if not failure_entries %}
   <p class="text-muted">失敗した処理はありません。</p>
@@ -1814,6 +1817,22 @@ document.querySelectorAll('.btn-del-item').forEach(btn => {
     }
   });
 });
+
+// ── 失敗リスト全件再試行 ──────────────────────────────────────────
+const retryAll = document.getElementById('btn-retry-all');
+if (retryAll) {
+  retryAll.addEventListener('click', async () => {
+    if (!confirm('失敗リストの全件を再試行しますか？')) return;
+    retryAll.disabled = true;
+    const res = await fetch('/api/failures/retry', {method: 'POST'});
+    if (res.ok) {
+      location.reload();
+    } else {
+      retryAll.disabled = false;
+      alert('再試行失敗');
+    }
+  });
+}
 
 const btnClearAll = document.getElementById('btn-clear-all');
 if (btnClearAll) {

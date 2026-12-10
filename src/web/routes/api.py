@@ -242,6 +242,23 @@ def api_queue_clear():
     return jsonify({"deleted": count})
 
 
+@bp_api.route("/api/failures/retry", methods=["POST", "OPTIONS"])
+def api_failures_retry():
+    """失敗リストの URL を全て直接ダウンロードキューに戻す。"""
+    if request.method == "OPTIONS":
+        return _cors_preflight()
+    _log_store = get_log_store()
+    if not _log_store:
+        return jsonify({"error": "log store not available"}), 503
+    urls = list(dict.fromkeys(
+        u for entry in _log_store.get_failures() for u in entry["urls"]
+    ))
+    accepted = [u for u in urls if _API_URL_PATTERN.match(u)]
+    for url in accepted:
+        _log_store.queue_url_download(url, source="retry")
+    return jsonify({"queued": len(accepted), "skipped": len(urls) - len(accepted)})
+
+
 @bp_api.route("/api/history/export")
 def api_history_export():
     """ダウンロード済み tweet ID を TwitterMediaHarvest 互換フォーマットでエクスポートする。"""

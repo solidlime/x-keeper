@@ -19,6 +19,7 @@ x-keeper の技術仕様。実装と乖離した場合は随時更新する。
 | `/api/health` | GET | ヘルスチェック（拡張・APK 用、認証不要） |
 | `/api/queue` | POST | キューに URL 追加 → 202 `{queued, accepted, rejected}` |
 | `/api/queue/status` | GET | キュー一覧（素の配列、既定は待機/実行中のみ） |
+| `/api/failures/retry` | POST | 失敗リストの全 URL を再投入 → 200 `{queued, skipped}` |
 | `/api/history/ids` | GET | ダウンロード済み tweet ID（素の配列） |
 | `/api/stats` | GET | ストレージ統計 |
 

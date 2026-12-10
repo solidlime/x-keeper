@@ -10,6 +10,7 @@
 - ✅ SQLite 永続キュー（クラッシュ回復・自動リトライ）
 - ✅ 簡易トークン認証 (`API_TOKEN`) + Webhook 通知
 - ✅ Docker: 自動ビルド・GitHub Actions デプロイ
+- ✅ 失敗リスト: URL 単位のユニーク化・履歴無期限保持・Web UI から全件再試行
 
 ## 実装予定
 - [ ] 自動アップデート機能（Docker イメージ・GitHub Releases）
